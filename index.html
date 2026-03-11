@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>gallery</title>
+    <style>
+        /* Styles remain consistent with your clean aesthetic */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: white; color: black; font-family: 'Helvetica Neue', Arial, sans-serif; padding: 20px; }
+        .header { text-align: center; margin-bottom: 20px; }
+        .search-container { max-width: 400px; margin: 0 auto 30px; }
+        .search-container input { width: 100%; padding: 10px; border: 1px solid #eee; text-align: center; outline: none; }
+        .auth-section { position: fixed; top: 20px; right: 20px; z-index: 1000; }
+        button { background: white; cursor: pointer; text-transform: lowercase; padding: 8px 15px; border: 1px solid #ddd; transition: 0.2s; font-size: 12px; }
+        button:hover { background: #f9f9f9; border-color: #bbb; }
+        .creator-controls { text-align: center; margin-bottom: 30px; padding: 20px; background: #fafafa; border: 1px solid #eee; }
+        .book-form { max-width: 450px; margin: 0 auto 30px; padding: 25px; background: #fff; border: 1px solid #eee; }
+        .book-form input, .book-form textarea, .book-form select { width: 100%; margin: 8px 0; padding: 12px; border: 1px solid #eee; font-family: inherit; }
+        .books-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 40px; max-width: 1200px; margin: 0 auto; }
+        .book-item { text-align: center; animation: fadeIn 0.4s ease; }
+        .book-cover-main { width: 180px; height: 240px; margin: 0 auto 12px; background: #fff; border: 1px solid #eee; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.2s; overflow: hidden; }
+        .book-cover-main img { width: 100%; height: 100%; object-fit: cover; }
+        .book-open-view { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 900; padding: 20px; overflow-y: auto; display: none; }
+        .book-open-view.show { display: block; }
+        .open-view-header { display: flex; justify-content: space-between; align-items: center; max-width: 1200px; margin: 0 auto 30px; border-bottom: 1px solid #f5f5f5; padding-bottom: 15px; }
+        .viewer-layout { display: flex; justify-content: center; align-items: flex-start; gap: 50px; max-width: 1400px; margin: 0 auto; }
+        .pinned-cover { width: 140px; text-align: center; flex-shrink: 0; }
+        .pinned-cover-box { width: 100%; height: 180px; border: 1px solid #eee; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+        .pinned-cover-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .book-viewer { display: flex; justify-content: center; }
+        .page { background: white; border: 1px solid #eee; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+        .page-content { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+        .page-content img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .format-square .page { width: 400px; height: 400px; }
+        .format-a4 .page { width: 340px; height: 480px; }
+        .page-number { position: absolute; bottom: 12px; font-size: 11px; color: #bbb; }
+        .edit-controls { display: flex; justify-content: space-between; margin-top: 10px; width: 100%; }
+        .hidden { display: none !important; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+    <div class="header"><h1>gallery</h1></div>
+
+    <div class="search-container">
+        <input type="text" id="searchInput" placeholder="search books..." oninput="renderBooks()">
+    </div>
+
+    <div class="auth-section">
+        <div id="loginArea">
+            <input type="password" id="password" style="padding: 7px; border: 1px solid #eee;" placeholder="password">
+            <button onclick="doLogin()">log in</button>
+        </div>
+        <div id="logoutArea" class="hidden">
+            <span style="font-size: 12px; margin-right: 10px;">creator mode</span>
+            <button onclick="doLogout()">logout</button>
+        </div>
+    </div>
+
+    <div id="creatorPanel" class="hidden">
+        <div class="creator-controls">
+            <button onclick="toggleForm('bookForm')">new book</button>
+            <button onclick="exportLibrary()">backup library (.json)</button>
+            <button onclick="document.getElementById('importFile').click()">import backup</button>
+            <input type="file" id="importFile" class="hidden" accept=".json" onchange="importLibrary(event)">
+        </div>
+        <div id="bookForm" class="book-form hidden">
+            <input type="text" id="bookTitle" placeholder="title">
+            <input type="number" id="pagesCount" placeholder="total pages" min="1">
+            <select id="bookFormat">
+                <option value="square">square (4x4)</option>
+                <option value="a4">a4 format</option>
+            </select>
+            <textarea id="description" placeholder="description" rows="2"></textarea>
+            <button onclick="createBook()" style="width: 100%; background: #000; color: #fff;">create</button>
+        </div>
+    </div>
+
+    <div id="booksContainer" class="books-grid"></div>
+
+    <div id="bookOpenView" class="book-open-view">
+        <div class="open-view-header">
+            <button onclick="closeBook()">← back to gallery</button>
+            <h2 id="viewerTitle"></h2>
+            <div style="width:100px"></div>
+        </div>
+        <div id="viewerContent"></div>
+    </div>
+
+    <input type="file" id="singleUpload" class="hidden" accept="image/*" onchange="handleSingleFile(event)">
+
+    <script>
+        let isCreator = false;
+        let books = [];
+
+        // LOAD DATA IMMEDIATELY
+        function loadBooks() {
+            const saved = localStorage.getItem('bookGallery');
+            if (saved) {
+                books = JSON.parse(saved);
+            }
+            renderBooks();
+        }
+
+        function renderBooks() {
+            const container = document.getElementById('booksContainer');
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            container.innerHTML = '';
+
+            const filtered = books.filter(b => b.title.toLowerCase().includes(searchTerm));
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<p style="grid-column: 1/-1; color: #ccc; margin-top: 50px;">no books found in the gallery.</p>';
+            }
+
+            filtered.forEach(book => {
+                const div = document.createElement('div');
+                div.className = 'book-item';
+                div.innerHTML = `
+                    <div class="book-title" style="margin-bottom:8px; font-size:14px;">${book.title}</div>
+                    <div class="book-cover-main" onclick="openBook(${book.id})">
+                        ${book.cover ? `<img src="${book.cover}">` : '<span style="color:#ccc">no cover</span>'}
+                    </div>
+                    ${isCreator ? `<button onclick="deleteBook(${book.id})" style="color:red; border:none;">delete</button>` : ''}
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function createBook() {
+            const book = {
+                id: Date.now(),
+                title: document.getElementById('bookTitle').value || 'untitled',
+                cover: null,
+                pageCount: parseInt(document.getElementById('pagesCount').value) || 10,
+                format: document.getElementById('bookFormat').value,
+                description: document.getElementById('description').value,
+                pages: {},
+                currentPage: 1
+            };
+            books.unshift(book);
+            save(); renderBooks(); toggleForm('bookForm');
+        }
+
+        function openBook(id) {
+            const book = books.find(b => b.id === id);
+            activeBookId = id;
+            document.getElementById('viewerTitle').textContent = book.title;
+            const container = document.getElementById('viewerContent');
+            container.innerHTML = `
+                <div class="viewer-layout">
+                    <div class="pinned-cover">
+                        <div class="pinned-cover-box">${book.cover ? `<img src="${book.cover}">` : ''}</div>
+                        <p style="font-size:11px;">cover</p>
+                        ${isCreator ? `<button onclick="triggerUpload('cover')" style="margin-top:10px">edit cover</button>` : ''}
+                    </div>
+                    <div class="viewer-main">
+                        <div class="book-viewer format-${book.format}">
+                            <div class="page"><div id="content-l" class="page-content"></div></div>
+                            <div class="page"><div id="content-r" class="page-content"></div></div>
+                        </div>
+                        <div class="edit-controls">
+                            ${isCreator ? `<button onclick="triggerUpload('left')">edit left</button>` : '<div></div>'}
+                            <div>
+                                <button onclick="turnPage(-1)">prev</button>
+                                <button onclick="turnPage(1)">next</button>
+                            </div>
+                            ${isCreator ? `<button onclick="triggerUpload('right')">edit right</button>` : '<div></div>'}
+                        </div>
+                    </div>
+                </div>`;
+            document.getElementById('bookOpenView').classList.add('show');
+            updateViewer();
+        }
+
+        function turnPage(dir) {
+            const book = books.find(b => b.id === activeBookId);
+            const next = book.currentPage + (dir * 2);
+            if (next >= 1 && next <= book.pageCount) {
+                book.currentPage = next;
+                updateViewer();
+            }
+        }
+
+        function updateViewer() {
+            const book = books.find(b => b.id === activeBookId);
+            document.getElementById('content-l').innerHTML = book.pages[book.currentPage] ? `<img src="${book.pages[book.currentPage]}">` : 'blank';
+            document.getElementById('content-r').innerHTML = book.pages[book.currentPage+1] ? `<img src="${book.pages[book.currentPage+1]}">` : 'blank';
+        }
+
+        function triggerUpload(t) { uploadTarget = t; document.getElementById('singleUpload').click(); }
+        
+        async function handleSingleFile(e) {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const book = books.find(b => b.id === activeBookId);
+                if(uploadTarget === 'cover') book.cover = ev.target.result;
+                else book.pages[uploadTarget === 'left' ? book.currentPage : book.currentPage + 1] = ev.target.result;
+                save(); openBook(activeBookId);
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function save() { localStorage.setItem('bookGallery', JSON.stringify(books)); }
+        function doLogin() { if(document.getElementById('password').value === 'admin123') { isCreator = true; document.getElementById('creatorPanel').classList.remove('hidden'); document.getElementById('loginArea').classList.add('hidden'); document.getElementById('logoutArea').classList.remove('hidden'); renderBooks(); } }
+        function doLogout() { location.reload(); }
+        function closeBook() { document.getElementById('bookOpenView').classList.remove('show'); }
+        function toggleForm(id) { document.getElementById(id).classList.toggle('hidden'); }
+        function exportLibrary() {
+            const blob = new Blob([JSON.stringify(books)], {type: "application/json"});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = "my_gallery.json"; a.click();
+        }
+        function importLibrary(e) {
+            const reader = new FileReader();
+            reader.onload = (ev) => { books = JSON.parse(ev.target.result); save(); renderBooks(); };
+            reader.readAsText(e.target.files[0]);
+        }
+        function deleteBook(id) { books = books.filter(b => b.id !== id); save(); renderBooks(); }
+
+        loadBooks(); // RUN ON START
+    </script>
+</body>
+</html>
